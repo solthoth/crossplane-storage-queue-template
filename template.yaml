@@ -1,0 +1,209 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: crossplane-storage-queue
+  title: Azure Storage Queue
+  description: >
+    Creates a pull request to add a Crossplane StorageQueue claim and an ArgoCD
+    Application manifest to an existing service repository.
+  tags:
+    - crossplane
+    - azure
+    - storage
+    - queue
+    - infrastructure
+spec:
+  owner: group:platform-engineering
+  type: infrastructure
+
+  parameters:
+    - title: Target Service
+      required:
+        - targetComponent
+      properties:
+        targetComponent:
+          title: Target Component
+          type: string
+          description: The catalog component to add the storage queue to
+          ui:field: EntityPicker
+          ui:options:
+            catalogFilter:
+              - kind: Component
+            defaultKind: Component
+
+    - title: Storage Queue Configuration
+      required:
+        - namespace
+        - environment
+        - storageAccountName
+        - queueName
+      properties:
+        namespace:
+          title: Kubernetes Namespace
+          type: string
+          description: Namespace where the Crossplane StorageQueue claim will be created
+        environment:
+          title: Environment
+          type: string
+          description: Target environment / cluster
+          default: kind
+          enum:
+            - kind
+            - azure
+            - aws
+          enumNames:
+            - Kind (local)
+            - Azure AKS
+            - AWS EKS
+        storageAccountName:
+          title: Storage Account Name
+          type: string
+          description: >
+            Azure Storage Account name — must be globally unique,
+            3-24 characters, lowercase alphanumeric only (no hyphens).
+          pattern: '^[a-z0-9]{3,24}$'
+        queueName:
+          title: Queue Name
+          type: string
+          description: Name of the Azure Storage Queue to create
+        location:
+          title: Azure Region
+          type: string
+          description: Azure region where the storage resources will be provisioned
+          default: westus2
+          enum:
+            - eastus
+            - eastus2
+            - westus
+            - westus2
+            - westus3
+            - centralus
+            - northcentralus
+            - southcentralus
+            - westcentralus
+          enumNames:
+            - East US
+            - East US 2
+            - West US
+            - West US 2
+            - West US 3
+            - Central US
+            - North Central US
+            - South Central US
+            - West Central US
+        storageAccountTier:
+          title: Storage Account Tier
+          type: string
+          description: Performance tier for the storage account
+          default: Standard
+          enum:
+            - Standard
+            - Premium
+        replicationType:
+          title: Replication Type
+          type: string
+          description: Azure storage replication strategy
+          default: LRS
+          enum:
+            - LRS
+            - GRS
+            - ZRS
+            - RAGRS
+          enumNames:
+            - Locally Redundant Storage (LRS)
+            - Geo-Redundant Storage (GRS)
+            - Zone-Redundant Storage (ZRS)
+            - Read-Access Geo-Redundant Storage (RAGRS)
+
+    - title: ArgoCD Configuration
+      required:
+        - argocdProject
+      properties:
+        argocdProject:
+          title: ArgoCD Project
+          type: string
+          description: The ArgoCD project this application will be associated with
+          default: kind-cluster
+        targetRevision:
+          title: Target Revision
+          type: string
+          description: Git branch that ArgoCD will track for this application
+          default: main
+
+  steps:
+    - id: fetch-entity
+      name: Fetch Target Component
+      action: catalog:fetch
+      input:
+        entityRef: ${{ parameters.targetComponent }}
+
+    - id: fetch-template
+      name: Generate Manifests
+      action: fetch:template
+      input:
+        url: ./skeleton
+        values:
+          serviceName: ${{ steps['fetch-entity'].output.entity.metadata.name }}
+          repoOwner: ${{ steps['fetch-entity'].output.entity.metadata.annotations['github.com/project-slug'].split('/')[0] }}
+          repoName: ${{ steps['fetch-entity'].output.entity.metadata.annotations['github.com/project-slug'].split('/')[1] }}
+          namespace: ${{ parameters.namespace }}
+          environment: ${{ parameters.environment }}
+          storageAccountName: ${{ parameters.storageAccountName }}
+          queueName: ${{ parameters.queueName }}
+          location: ${{ parameters.location }}
+          storageAccountTier: ${{ parameters.storageAccountTier }}
+          replicationType: ${{ parameters.replicationType }}
+          argocdProject: ${{ parameters.argocdProject }}
+          targetRevision: ${{ parameters.targetRevision }}
+
+    - id: create-pr
+      name: Create Pull Request
+      action: publish:github:pull-request
+      input:
+        repoUrl: github.com?owner=${{ steps['fetch-entity'].output.entity.metadata.annotations['github.com/project-slug'].split('/')[0] }}&repo=${{ steps['fetch-entity'].output.entity.metadata.annotations['github.com/project-slug'].split('/')[1] }}
+        title: "feat: add Crossplane StorageQueue for ${{ steps['fetch-entity'].output.entity.metadata.name }}"
+        branchName: feat/crossplane-storage-queue-${{ steps['fetch-entity'].output.entity.metadata.name }}
+        description: |
+          ## Azure Storage Queue Infrastructure
+
+          This PR provisions an Azure Storage Queue for the **${{ steps['fetch-entity'].output.entity.metadata.name }}** service using Crossplane.
+
+          ### Files Added
+
+          **Crossplane claim:**
+          - `deploy/crossplane/base/kustomization.yaml`
+          - `deploy/crossplane/base/storage-queue.yaml`
+          - `deploy/crossplane/overlays/${{ parameters.environment }}/kustomization.yaml`
+          - `deploy/crossplane/overlays/${{ parameters.environment }}/patch-queue-name.yaml`
+
+          **ArgoCD Application:**
+          - `deploy/argocd/overlays/${{ parameters.environment }}/kustomization.yaml`
+          - `deploy/argocd/overlays/${{ parameters.environment }}/storage-queue-application.yaml`
+
+          > **Note:** If `deploy/argocd/overlays/${{ parameters.environment }}/kustomization.yaml` already
+          > exists in this repository, do not overwrite it. Instead, only add
+          > `- storage-queue-application.yaml` to the existing `resources` list and discard
+          > the kustomization.yaml changes from this PR.
+
+          ### Configuration
+
+          | Parameter | Value |
+          |-----------|-------|
+          | Namespace | `${{ parameters.namespace }}` |
+          | Environment | `${{ parameters.environment }}` |
+          | Storage Account | `${{ parameters.storageAccountName }}` |
+          | Queue Name | `${{ parameters.queueName }}` |
+          | Azure Region | `${{ parameters.location }}` |
+          | Tier | `${{ parameters.storageAccountTier }}` |
+          | Replication | `${{ parameters.replicationType }}` |
+          | ArgoCD Project | `${{ parameters.argocdProject }}` |
+          | Target Revision | `${{ parameters.targetRevision }}` |
+
+          ---
+          Generated by the Crossplane Storage Queue template
+
+  output:
+    links:
+      - title: Pull Request
+        icon: github
+        url: ${{ steps['create-pr'].output.remoteUrl }}
