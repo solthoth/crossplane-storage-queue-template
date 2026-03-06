@@ -1,0 +1,10 @@
+apiVersion: backstage.io/v1alpha1
+kind: Location
+metadata:
+  name: crossplane-storage-queue-template
+  description: Backstage template for provisioning an Azure Storage Queue via Crossplane
+  annotations:
+    github.com/project-slug: solthoth/crossplane-storage-queue-template
+spec:
+  targets:
+    - ./template.yaml
